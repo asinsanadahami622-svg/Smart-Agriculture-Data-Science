@@ -95,6 +95,36 @@ It provides:
 - Dataset exploration.
 - Project information.
 
+
+## 🏗️ System Architecture
+
+The following diagram illustrates the complete workflow of the Smart Agriculture system.
+
+```mermaid
+flowchart TD
+    A["IoT Sensor Simulation<br/>Wokwi - DHT22 - Potentiometer"]
+    B["Python Data Generation"]
+    C["Simulated Sensor Dataset<br/>500 Records"]
+    D["Data Quality & Cleaning"]
+    E["Data Analysis & Visualization"]
+    F["Data Preparation"]
+    G["Random Forest Model Training"]
+    H["Saved Model<br/>irrigation_model.pkl"]
+    I["Irrigation Prediction"]
+    J["Streamlit Interactive Dashboard"]
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    D --> F
+    F --> G
+    G --> H
+    H --> I
+    I --> J
+```
+
+
 ## 📁 Project Structure
 
 ```text
