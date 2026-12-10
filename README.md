@@ -86,6 +86,17 @@ Real-world sensor data and field testing are required to evaluate practical perf
 
 ## 🖥️ Dashboard
 
+## 📸 Dashboard Gallery
+
+### 🌿 Main Dashboard
+![Main Dashboard](screenshots/dashboard_preview.png)
+
+### 📊 Data Analytics
+![Analytics Dashboard](screenshots/analytics.png)
+
+### 🤖 Irrigation Prediction
+![Prediction Dashboard](screenshots/prediction.png)
+
 The project includes an interactive dashboard built with Streamlit.
 
 It provides:
