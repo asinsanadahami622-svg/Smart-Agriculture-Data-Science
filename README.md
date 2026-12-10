@@ -1,6 +1,10 @@
 
 # 🌱 Smart Agriculture – IoT & Data Science Prediction System
 
+### 🌿 Dashboard Preview
+
+![Smart Agriculture Dashboard](Screenshots/dashboard_preview.png)
+
 An intelligent agriculture project that uses simulated IoT sensor data and Machine Learning to predict whether irrigation is needed.
 
 ## 📌 Project Overview
