@@ -137,6 +137,8 @@ The dashboard provides the following sections:
 
 The project contains two connected workflows: model development and live IoT prediction.
 
+![Smart Agriculture System Architecture](docs/system_architecture.png)
+
 ```mermaid
 flowchart TD
     subgraph ML["Machine Learning Development"]
