@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -6,8 +5,10 @@ import joblib
 import plotly.express as px
 import plotly.graph_objects as go
 import base64
+import serial
 
 from pathlib import Path
+from datetime import datetime
 
 
 # =====================================================
@@ -30,7 +31,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 DATA_PATH = BASE_DIR / "data" / "sensor_data.csv"
 MODEL_PATH = BASE_DIR / "models" / "irrigation_model.pkl"
-
 BANNER_PATH = Path(__file__).resolve().parent / "agriculture_banner.png"
 
 
@@ -62,13 +62,345 @@ except Exception as e:
 
 
 # =====================================================
-# BACKGROUND IMAGE WITH GRADIENT FADE
+# ARDUINO SERIAL CONNECTION
+# =====================================================
+
+@st.cache_resource
+def get_serial_connection():
+    return serial.serial_for_url(
+        "rfc2217://localhost:4000",
+        baudrate=9600,
+        timeout=1
+    )
+
+
+def read_sensor_data():
+    """Read one valid CSV sensor line from the Wokwi serial bridge."""
+    ser = get_serial_connection()
+
+    # Read a few lines to skip headers or incomplete lines.
+    for _ in range(5):
+        line = ser.readline().decode(
+            "utf-8",
+            errors="ignore"
+        ).strip()
+
+        if not line or line.lower().startswith("temperature"):
+            continue
+
+        values = line.split(",")
+
+        if len(values) != 3:
+            continue
+
+        try:
+            temperature, humidity, soil_moisture = map(float, values)
+
+            if not (
+                0 <= humidity <= 100
+                and 0 <= soil_moisture <= 100
+                and -20 <= temperature <= 80
+            ):
+                continue
+
+            return {
+                "temperature": temperature,
+                "humidity": humidity,
+                "soil_moisture": soil_moisture,
+                "time": datetime.now().strftime("%H:%M:%S")
+            }
+
+        except ValueError:
+            continue
+
+    return None
+
+
+# =====================================================
+# PREDICTION FUNCTION
+# =====================================================
+
+def get_prediction_details(temperature, humidity, soil_moisture):
+    input_data = pd.DataFrame({
+        "temperature": [temperature],
+        "humidity": [humidity],
+        "soil_moisture": [soil_moisture]
+    })
+
+    prediction = int(model.predict(input_data)[0])
+    probabilities = model.predict_proba(input_data)[0]
+
+    irrigation_probability = float(probabilities[1] * 100)
+    normal_probability = float(probabilities[0] * 100)
+
+    return prediction, irrigation_probability, normal_probability
+
+
+def show_prediction(temperature, humidity, soil_moisture):
+    prediction, irrigation_probability, normal_probability = (
+        get_prediction_details(
+            temperature,
+            humidity,
+            soil_moisture
+        )
+    )
+
+    if prediction == 1:
+        st.markdown(
+            """
+            <div class="prediction-box needed">
+                ⚠️ IRRIGATION NEEDED
+                <br>
+                <span style="font-size:15px;">
+                The model predicts that irrigation is required.
+                </span>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+    else:
+        st.markdown(
+            """
+            <div class="prediction-box not-needed">
+                ✅ IRRIGATION NOT NEEDED
+                <br>
+                <span style="font-size:15px;">
+                The model predicts that irrigation is not required.
+                </span>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+    prob_col1, prob_col2 = st.columns(2)
+
+    with prob_col1:
+        st.metric(
+            "Irrigation Probability",
+            f"{irrigation_probability:.2f}%"
+        )
+        st.progress(int(round(irrigation_probability)))
+
+    with prob_col2:
+        st.metric(
+            "No Irrigation Probability",
+            f"{normal_probability:.2f}%"
+        )
+        st.progress(int(round(normal_probability)))
+
+
+# =====================================================
+# LIVE SENSOR MONITORING + HISTORY
+# =====================================================
+
+@st.fragment(run_every="2s")
+def live_sensor_monitor():
+    st.markdown("## 📡 Live Arduino Sensor Monitoring")
+    st.caption(
+        "Real-time readings from the Wokwi Arduino simulator."
+    )
+
+    if "sensor_history" not in st.session_state:
+        st.session_state.sensor_history = []
+
+    try:
+        new_reading = read_sensor_data()
+
+        if new_reading is not None:
+            prediction, irrigation_probability, normal_probability = (
+                get_prediction_details(
+                    new_reading["temperature"],
+                    new_reading["humidity"],
+                    new_reading["soil_moisture"]
+                )
+            )
+
+            new_reading["irrigation_status"] = (
+                "IRRIGATION NEEDED" if prediction == 1
+                else "NOT NEEDED"
+            )
+            new_reading["irrigation_probability"] = irrigation_probability
+
+            st.session_state.latest_sensor = new_reading
+            st.session_state.sensor_history.append(new_reading)
+
+            # Keep the latest 100 readings in this Streamlit session.
+            st.session_state.sensor_history = (
+                st.session_state.sensor_history[-100:]
+            )
+
+    except Exception as e:
+        st.error(
+            "Cannot connect to Arduino simulator. "
+            "Please start the Wokwi simulator."
+        )
+        st.caption(f"Connection details: {e}")
+
+    latest = st.session_state.get("latest_sensor")
+
+    if latest is None:
+        st.warning(
+            "Waiting for sensor readings. "
+            "Please start Wokwi and check the Serial Monitor."
+        )
+        return
+
+    st.success(
+        f"Sensor connection active | Last reading: {latest['time']}"
+    )
+
+    c1, c2, c3 = st.columns(3)
+
+    c1.metric(
+        "🌡️ Temperature",
+        f"{latest['temperature']:.1f} °C"
+    )
+    c2.metric(
+        "💧 Humidity",
+        f"{latest['humidity']:.1f}%"
+    )
+    c3.metric(
+        "🌱 Soil Moisture",
+        f"{latest['soil_moisture']:.1f}%"
+    )
+
+    st.markdown("---")
+    st.markdown("### 🤖 Live AI Irrigation Prediction")
+
+    show_prediction(
+        latest["temperature"],
+        latest["humidity"],
+        latest["soil_moisture"]
+    )
+
+    # -------------------------------------------------
+    # LIVE SENSOR HISTORY GRAPHS
+    # -------------------------------------------------
+
+    history_df = pd.DataFrame(st.session_state.sensor_history)
+
+    if not history_df.empty:
+        st.markdown("---")
+        st.markdown("## 📈 Live Sensor History")
+        st.caption(
+            "These charts update as new readings arrive. "
+            "The latest 100 readings are kept during this session."
+        )
+
+        chart_col1, chart_col2 = st.columns(2)
+
+        with chart_col1:
+            fig_live_temp = px.line(
+                history_df,
+                x="time",
+                y="temperature",
+                markers=True,
+                title="🌡️ Live Temperature History",
+                labels={
+                    "time": "Reading Time",
+                    "temperature": "Temperature (°C)"
+                }
+            )
+            fig_live_temp.update_layout(
+                template="plotly_white",
+                height=350,
+                xaxis_title="Time",
+                yaxis_title="Temperature (°C)"
+            )
+            st.plotly_chart(
+                fig_live_temp,
+                use_container_width=True,
+                key="live_temperature_chart"
+            )
+
+        with chart_col2:
+            fig_live_humidity = px.line(
+                history_df,
+                x="time",
+                y="humidity",
+                markers=True,
+                title="💧 Live Humidity History",
+                labels={
+                    "time": "Reading Time",
+                    "humidity": "Humidity (%)"
+                }
+            )
+            fig_live_humidity.update_layout(
+                template="plotly_white",
+                height=350,
+                xaxis_title="Time",
+                yaxis_title="Humidity (%)"
+            )
+            st.plotly_chart(
+                fig_live_humidity,
+                use_container_width=True,
+                key="live_humidity_chart"
+            )
+
+        fig_live_soil = px.line(
+            history_df,
+            x="time",
+            y="soil_moisture",
+            markers=True,
+            title="🌱 Live Soil Moisture History",
+            labels={
+                "time": "Reading Time",
+                "soil_moisture": "Soil Moisture (%)"
+            }
+        )
+        fig_live_soil.update_layout(
+            template="plotly_white",
+            height=350,
+            xaxis_title="Time",
+            yaxis_title="Soil Moisture (%)"
+        )
+        st.plotly_chart(
+            fig_live_soil,
+            use_container_width=True,
+            key="live_soil_chart"
+        )
+
+        st.markdown("### 🚿 Irrigation Prediction History")
+        prediction_history = history_df[
+            [
+                "time",
+                "temperature",
+                "humidity",
+                "soil_moisture",
+                "irrigation_status",
+                "irrigation_probability"
+            ]
+        ].tail(10).iloc[::-1].copy()
+
+        prediction_history = prediction_history.rename(
+            columns={
+                "time": "Time",
+                "temperature": "Temperature (°C)",
+                "humidity": "Humidity (%)",
+                "soil_moisture": "Soil Moisture (%)",
+                "irrigation_status": "Prediction",
+                "irrigation_probability": "Irrigation Probability (%)"
+            }
+        )
+
+        st.dataframe(
+            prediction_history,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        if st.button("Clear Live Sensor History", key="clear_sensor_history"):
+            st.session_state.sensor_history = []
+            st.session_state.pop("latest_sensor", None)
+            st.rerun()
+
+
+# =====================================================
+# BACKGROUND IMAGE
 # =====================================================
 
 def set_background():
-
     if BANNER_PATH.exists():
-
         with open(BANNER_PATH, "rb") as image_file:
             image_base64 = base64.b64encode(
                 image_file.read()
@@ -77,39 +409,26 @@ def set_background():
         st.markdown(
             f"""
             <style>
-
             .stApp {{
-
                 background-color: #f3f8f1;
-
                 background-image:
-
                     linear-gradient(
                         to bottom,
-
-                        rgba(243, 248, 241, 0.20) 0%,
-                        rgba(243, 248, 241, 0.45) 30%,
-                        rgba(243, 248, 241, 0.75) 55%,
-                        rgba(243, 248, 241, 0.94) 80%,
+                        rgba(243,248,241,0.20) 0%,
+                        rgba(243,248,241,0.45) 30%,
+                        rgba(243,248,241,0.75) 55%,
+                        rgba(243,248,241,0.94) 80%,
                         #f3f8f1 100%
-
                     ),
-
                     url("data:image/png;base64,{image_base64}");
-
                 background-repeat: no-repeat;
-
                 background-position: top center;
-
                 background-size: 100% 600px, 100% 600px;
-
             }}
-
             </style>
             """,
             unsafe_allow_html=True
         )
-
     else:
         st.markdown(
             """
@@ -133,15 +452,10 @@ set_background()
 st.markdown(
     """
     <style>
-
-    /* Main application */
-
     .block-container {
         padding-top: 2rem;
         padding-bottom: 3rem;
     }
-
-    /* Sidebar */
 
     [data-testid="stSidebar"] {
         background-color: #173f2a;
@@ -151,73 +465,43 @@ st.markdown(
         color: white !important;
     }
 
-    /* Headings */
-
     h1, h2, h3 {
         color: #174d2b;
         font-weight: 700;
     }
 
-    /* Paragraphs */
-
     p {
         color: #334b38;
     }
 
-    /* Metric cards */
-
     [data-testid="stMetric"] {
-
         background-color: rgba(255,255,255,0.90);
-
         border: 1px solid #dcebdc;
-
         padding: 18px;
-
         border-radius: 15px;
-
         box-shadow: 0 4px 12px rgba(30,70,35,0.07);
-
     }
 
-    /* Cards */
-
     .agri-card {
-
         background: rgba(255,255,255,0.92);
-
         padding: 22px;
-
         border-radius: 18px;
-
         border: 1px solid #dcebdc;
-
         box-shadow: 0 5px 15px rgba(30,70,35,0.07);
-
         margin-bottom: 15px;
-
     }
 
     .agri-card h3 {
         color: #1b6033;
     }
 
-    /* Prediction box */
-
     .prediction-box {
-
         padding: 25px;
-
         border-radius: 18px;
-
         text-align: center;
-
         font-size: 22px;
-
         font-weight: bold;
-
         margin-top: 15px;
-
     }
 
     .needed {
@@ -232,28 +516,9 @@ st.markdown(
         border: 2px solid #a5d9ad;
     }
 
-    /* Section labels */
-
-    .section-label {
-
-        color: #24643a;
-
-        font-size: 14px;
-
-        font-weight: 700;
-
-        letter-spacing: 1px;
-
-        text-transform: uppercase;
-
-    }
-
-    /* Hide Streamlit footer */
-
     footer {
         visibility: hidden;
     }
-
     </style>
     """,
     unsafe_allow_html=True
@@ -302,7 +567,6 @@ st.sidebar.markdown(
 )
 
 st.sidebar.markdown("---")
-
 st.sidebar.caption("Smart Agriculture Project | 2026")
 
 
@@ -313,9 +577,7 @@ st.sidebar.caption("Smart Agriculture Project | 2026")
 total_records = len(df)
 
 average_temperature = df["temperature"].mean()
-
 average_humidity = df["humidity"].mean()
-
 average_soil = df["soil_moisture"].mean()
 
 irrigation_count = int(
@@ -337,7 +599,6 @@ irrigation_percentage = (
 # =====================================================
 
 if page == "Dashboard":
-
     st.title("🌿 Smart Agriculture Dashboard")
 
     st.markdown(
@@ -349,152 +610,83 @@ if page == "Dashboard":
         "whether crops require irrigation."
     )
 
-    st.write("")
-
-    # -------------------------------------------------
-    # SENSOR INPUTS
-    # -------------------------------------------------
-
-    st.markdown("## 🌡️ Live Sensor Simulation")
-
-    st.caption(
-        "Adjust the values below to simulate sensor readings."
-    )
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-
-        temperature = st.slider(
-            "🌡️ Temperature (°C)",
-            min_value=10,
-            max_value=45,
-            value=32
-        )
-
-    with col2:
-
-        humidity = st.slider(
-            "💧 Humidity (%)",
-            min_value=10,
-            max_value=100,
-            value=45
-        )
-
-    with col3:
-
-        soil_moisture = st.slider(
-            "🌱 Soil Moisture (%)",
-            min_value=0,
-            max_value=100,
-            value=20
-        )
-
-    # -------------------------------------------------
-    # MODEL PREDICTION
-    # -------------------------------------------------
-
-    input_data = pd.DataFrame(
-        {
-            "temperature": [temperature],
-            "humidity": [humidity],
-            "soil_moisture": [soil_moisture]
-        }
-    )
-
-    prediction = model.predict(input_data)[0]
-
-    probabilities = model.predict_proba(input_data)[0]
-
-    irrigation_probability = probabilities[1] * 100
-
-    normal_probability = probabilities[0] * 100
-
     st.markdown("---")
+    st.markdown("## 📡 Sensor Monitoring")
 
-    st.markdown("## 🤖 AI Irrigation Prediction")
+    sensor_mode = st.radio(
+        "Select Sensor Mode",
+        [
+            "Wokwi Live Arduino",
+            "Manual Simulation"
+        ],
+        horizontal=True
+    )
 
-    if prediction == 1:
-
-        st.markdown(
-            """
-            <div class="prediction-box needed">
-                ⚠️ IRRIGATION NEEDED
-                <br>
-                <span style="font-size:15px;">
-                The model predicts that irrigation is required.
-                </span>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+    if sensor_mode == "Wokwi Live Arduino":
+        live_sensor_monitor()
 
     else:
-
-        st.markdown(
-            """
-            <div class="prediction-box not-needed">
-                ✅ IRRIGATION NOT NEEDED
-                <br>
-                <span style="font-size:15px;">
-                The model predicts that irrigation is not required.
-                </span>
-            </div>
-            """,
-            unsafe_allow_html=True
+        st.markdown("### 🌡️ Manual Sensor Simulation")
+        st.caption(
+            "Adjust the values below to test the ML model."
         )
 
-    st.write("")
+        col1, col2, col3 = st.columns(3)
 
-    prob_col1, prob_col2 = st.columns(2)
+        with col1:
+            temperature = st.slider(
+                "🌡️ Temperature (°C)",
+                min_value=10,
+                max_value=45,
+                value=32
+            )
 
-    with prob_col1:
+        with col2:
+            humidity = st.slider(
+                "💧 Humidity (%)",
+                min_value=10,
+                max_value=100,
+                value=45
+            )
 
-        st.metric(
-            "Irrigation Probability",
-            f"{irrigation_probability:.2f}%"
-        )
+        with col3:
+            soil_moisture = st.slider(
+                "🌱 Soil Moisture (%)",
+                min_value=0,
+                max_value=100,
+                value=20
+            )
 
-        st.progress(
-            int(round(irrigation_probability))
-        )
+        st.markdown("---")
+        st.markdown("## 🤖 AI Irrigation Prediction")
 
-    with prob_col2:
-
-        st.metric(
-            "No Irrigation Probability",
-            f"{normal_probability:.2f}%"
-        )
-
-        st.progress(
-            int(round(normal_probability))
+        show_prediction(
+            temperature,
+            humidity,
+            soil_moisture
         )
 
     # -------------------------------------------------
-    # SENSOR METRICS
+    # ENVIRONMENTAL OVERVIEW
     # -------------------------------------------------
 
     st.markdown("---")
-
     st.markdown("## 📊 Farm Environmental Overview")
 
     c1, c2, c3, c4 = st.columns(4)
 
     c1.metric(
-        "🌡️ Temperature",
+        "🌡️ Average Temperature",
         f"{average_temperature:.1f} °C"
     )
-
     c2.metric(
-        "💧 Humidity",
+        "💧 Average Humidity",
         f"{average_humidity:.1f}%"
     )
-
     c3.metric(
-        "🌱 Soil Moisture",
+        "🌱 Average Soil Moisture",
         f"{average_soil:.1f}%"
     )
-
     c4.metric(
         "📡 Total Records",
         f"{total_records:,}"
@@ -505,13 +697,11 @@ if page == "Dashboard":
     # -------------------------------------------------
 
     st.markdown("---")
-
     st.markdown("## ⚙️ How the System Works")
 
     process1, process2, process3, process4 = st.columns(4)
 
     with process1:
-
         st.markdown(
             """
             <div class="agri-card">
@@ -524,7 +714,6 @@ if page == "Dashboard":
         )
 
     with process2:
-
         st.markdown(
             """
             <div class="agri-card">
@@ -537,7 +726,6 @@ if page == "Dashboard":
         )
 
     with process3:
-
         st.markdown(
             """
             <div class="agri-card">
@@ -550,7 +738,6 @@ if page == "Dashboard":
         )
 
     with process4:
-
         st.markdown(
             """
             <div class="agri-card">
@@ -563,17 +750,16 @@ if page == "Dashboard":
         )
 
     # -------------------------------------------------
-    # GRAPHS
+    # HISTORICAL DATASET GRAPHS
     # -------------------------------------------------
 
     st.markdown("---")
-
     st.markdown("## 📈 Environmental Sensor Trends")
+    st.caption("Charts below show the original prepared dataset.")
 
     chart_col1, chart_col2 = st.columns(2)
 
     with chart_col1:
-
         fig_temp = px.line(
             df,
             y="temperature",
@@ -583,23 +769,17 @@ if page == "Dashboard":
                 "index": "Record"
             }
         )
-
-        fig_temp.update_traces(
-            line=dict(width=2)
-        )
-
+        fig_temp.update_traces(line=dict(width=2))
         fig_temp.update_layout(
             template="plotly_white",
             height=350
         )
-
         st.plotly_chart(
             fig_temp,
             use_container_width=True
         )
 
     with chart_col2:
-
         fig_soil = px.line(
             df,
             y="soil_moisture",
@@ -609,16 +789,11 @@ if page == "Dashboard":
                 "index": "Record"
             }
         )
-
-        fig_soil.update_traces(
-            line=dict(width=2)
-        )
-
+        fig_soil.update_traces(line=dict(width=2))
         fig_soil.update_layout(
             template="plotly_white",
             height=350
         )
-
         st.plotly_chart(
             fig_soil,
             use_container_width=True
@@ -629,7 +804,6 @@ if page == "Dashboard":
     # -------------------------------------------------
 
     st.markdown("---")
-
     st.markdown("## 💧 Irrigation Distribution")
 
     pie_data = pd.DataFrame(
@@ -652,12 +826,10 @@ if page == "Dashboard":
         hole=0.55,
         title="Irrigation Requirement Distribution"
     )
-
     fig_pie.update_layout(
         template="plotly_white",
         height=420
     )
-
     st.plotly_chart(
         fig_pie,
         use_container_width=True
@@ -674,19 +846,12 @@ if page == "Dashboard":
 # =====================================================
 
 elif page == "Analytics":
-
     st.title("📊 Agriculture Data Analytics")
-
     st.write(
         "Explore sensor data patterns and relationships."
     )
 
     st.markdown("---")
-
-    # -------------------------------------------------
-    # STATISTICS
-    # -------------------------------------------------
-
     st.markdown("## 📈 Statistical Summary")
 
     st.dataframe(
@@ -700,16 +865,10 @@ elif page == "Analytics":
         use_container_width=True
     )
 
-    # -------------------------------------------------
-    # CORRELATION HEATMAP
-    # -------------------------------------------------
-
     st.markdown("---")
-
     st.markdown("## 🔥 Correlation Heatmap")
 
     numeric_df = df.select_dtypes(include=np.number)
-
     correlation = numeric_df.corr()
 
     fig_heatmap = px.imshow(
@@ -719,76 +878,52 @@ elif page == "Analytics":
         title="Sensor Data Correlation",
         color_continuous_scale="Greens"
     )
-
-    fig_heatmap.update_layout(
-        height=500
-    )
-
+    fig_heatmap.update_layout(height=500)
     st.plotly_chart(
         fig_heatmap,
         use_container_width=True
     )
 
-    # -------------------------------------------------
-    # HISTOGRAMS
-    # -------------------------------------------------
-
     st.markdown("---")
-
     st.markdown("## 📉 Sensor Data Distributions")
 
     hist1, hist2 = st.columns(2)
 
     with hist1:
-
         fig_humidity = px.histogram(
             df,
             x="humidity",
             nbins=25,
             title="Humidity Distribution",
-            labels={
-                "humidity": "Humidity (%)"
-            }
+            labels={"humidity": "Humidity (%)"}
         )
-
         fig_humidity.update_layout(
             template="plotly_white",
             height=350
         )
-
         st.plotly_chart(
             fig_humidity,
             use_container_width=True
         )
 
     with hist2:
-
         fig_soil_hist = px.histogram(
             df,
             x="soil_moisture",
             nbins=25,
             title="Soil Moisture Distribution",
-            labels={
-                "soil_moisture": "Soil Moisture (%)"
-            }
+            labels={"soil_moisture": "Soil Moisture (%)"}
         )
-
         fig_soil_hist.update_layout(
             template="plotly_white",
             height=350
         )
-
         st.plotly_chart(
             fig_soil_hist,
             use_container_width=True
         )
 
-    # -------------------------------------------------
-    # SCATTER PLOT
-    # -------------------------------------------------
-
     st.markdown("---")
-
     st.markdown("## 🌡️ Temperature vs Soil Moisture")
 
     fig_scatter = px.scatter(
@@ -804,12 +939,10 @@ elif page == "Analytics":
             "irrigation_needed": "Irrigation Needed"
         }
     )
-
     fig_scatter.update_layout(
         template="plotly_white",
         height=450
     )
-
     st.plotly_chart(
         fig_scatter,
         use_container_width=True
@@ -821,39 +954,21 @@ elif page == "Analytics":
 # =====================================================
 
 elif page == "Dataset":
-
     st.title("📁 Agriculture Sensor Dataset")
-
     st.write(
         "Explore the simulated sensor dataset used in this project."
     )
 
     st.markdown("---")
 
-    # -------------------------------------------------
-    # DATASET METRICS
-    # -------------------------------------------------
-
     d1, d2, d3 = st.columns(3)
 
-    d1.metric(
-        "Total Records",
-        f"{len(df):,}"
-    )
-
-    d2.metric(
-        "Total Features",
-        len(df.columns)
-    )
-
+    d1.metric("Total Records", f"{len(df):,}")
+    d2.metric("Total Features", len(df.columns))
     d3.metric(
         "Missing Values",
         int(df.isnull().sum().sum())
     )
-
-    # -------------------------------------------------
-    # DATA TABLE
-    # -------------------------------------------------
 
     st.markdown("## 📋 Sensor Data Records")
 
@@ -862,10 +977,6 @@ elif page == "Dataset":
         use_container_width=True,
         height=450
     )
-
-    # -------------------------------------------------
-    # DOWNLOAD DATA
-    # -------------------------------------------------
 
     csv_data = df.to_csv(index=False).encode("utf-8")
 
@@ -876,14 +987,8 @@ elif page == "Dataset":
         mime="text/csv"
     )
 
-    # -------------------------------------------------
-    # IRRIGATION COUNTS
-    # -------------------------------------------------
-
     st.markdown("---")
-
     st.markdown("## 💧 Irrigation Class Distribution")
-
     st.write(
         df["irrigation_needed"].value_counts()
     )
@@ -894,7 +999,6 @@ elif page == "Dataset":
 # =====================================================
 
 elif page == "About Project":
-
     st.title("🌱 About Smart Agriculture")
 
     st.markdown(
@@ -911,11 +1015,6 @@ elif page == "About Project":
     )
 
     st.markdown("---")
-
-    # -------------------------------------------------
-    # PROJECT OBJECTIVES
-    # -------------------------------------------------
-
     st.markdown("## 🎯 Project Objectives")
 
     st.markdown(
@@ -928,18 +1027,12 @@ elif page == "About Project":
         """
     )
 
-    # -------------------------------------------------
-    # TECHNOLOGIES
-    # -------------------------------------------------
-
     st.markdown("---")
-
     st.markdown("## 🛠️ Technologies Used")
 
     tech1, tech2, tech3 = st.columns(3)
 
     with tech1:
-
         st.markdown(
             """
             <div class="agri-card">
@@ -951,7 +1044,6 @@ elif page == "About Project":
         )
 
     with tech2:
-
         st.markdown(
             """
             <div class="agri-card">
@@ -963,7 +1055,6 @@ elif page == "About Project":
         )
 
     with tech3:
-
         st.markdown(
             """
             <div class="agri-card">
@@ -974,12 +1065,7 @@ elif page == "About Project":
             unsafe_allow_html=True
         )
 
-    # -------------------------------------------------
-    # ARCHITECTURE
-    # -------------------------------------------------
-
     st.markdown("---")
-
     st.markdown("## 🏗️ System Architecture")
 
     st.markdown(
@@ -987,37 +1073,31 @@ elif page == "About Project":
         <div class="agri-card" style="text-align:center;">
 
             <h3>📡 IoT Sensor Simulation</h3>
-
             <p>Temperature | Humidity | Soil Moisture</p>
 
             <h2>⬇️</h2>
 
             <h3>📁 Data Collection</h3>
-
             <p>500 Simulated Sensor Records</p>
 
             <h2>⬇️</h2>
 
             <h3>⚙️ Data Processing</h3>
-
             <p>Cleaning | Preparation | Feature Selection</p>
 
             <h2>⬇️</h2>
 
             <h3>🤖 Random Forest Model</h3>
-
             <p>Machine Learning Prediction</p>
 
             <h2>⬇️</h2>
 
             <h3>💧 Irrigation Decision</h3>
-
             <p>Irrigation Needed / Not Needed</p>
 
             <h2>⬇️</h2>
 
             <h3>📊 Streamlit Dashboard</h3>
-
             <p>Monitoring | Analytics | Visualization</p>
 
         </div>
@@ -1025,12 +1105,7 @@ elif page == "About Project":
         unsafe_allow_html=True
     )
 
-    # -------------------------------------------------
-    # IMPORTANT NOTE
-    # -------------------------------------------------
-
     st.markdown("---")
-
     st.markdown("## 📝 Project Data Note")
 
     st.info(
@@ -1046,5 +1121,3 @@ elif page == "About Project":
         required for real-world validation.
         """
     )
-
-
