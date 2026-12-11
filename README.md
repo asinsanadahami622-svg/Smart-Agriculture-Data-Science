@@ -1,33 +1,45 @@
 # 🌱 Smart Agriculture – IoT & Data Science Prediction System
 
-### 🌿 Dashboard Preview
+An IoT and Machine Learning based Smart Agriculture project that monitors environmental conditions and predicts whether irrigation is needed using temperature, humidity, and soil moisture data.
 
-![Smart Agriculture Dashboard](screenshots/dashboard_preview.png)
+The project combines a **Random Forest Machine Learning model**, **Arduino Uno sensor simulation using Wokwi**, and an interactive **Streamlit dashboard** to demonstrate a smart irrigation monitoring system.
 
-An intelligent agriculture project that uses simulated IoT sensor data and Machine Learning to predict whether irrigation is needed.
+---
 
-## 📌 Project Overview
+## 📊 Dashboard Preview
 
-This project demonstrates how Internet of Things (IoT) and Data Science can support smart farming.
+### Main Dashboard
+![Live Dashboard](screenshots/live_dashboard.png)
 
-The system analyzes:
-- 🌡️ Temperature
-- 💧 Humidity
-- 🌱 Soil Moisture
+### Analytics
+![Live Analytics](screenshots/live_analytics.png)
 
-A Machine Learning model predicts whether the crops need irrigation based on these sensor readings.
+### Irrigation Prediction
+![Live Prediction](screenshots/live_prediction.png)
 
-**Note:** This project currently uses simulated sensor data. It is a prototype and has not yet been validated using real-world farm data.
+---
 
 ## 🎯 Project Objectives
 
-- Simulate IoT sensor data.
-- Analyze environmental conditions.
-- Perform data cleaning and quality checks.
-- Explore relationships between sensor variables.
-- Train a Machine Learning classification model.
-- Predict irrigation requirements.
-- Visualize results using an interactive dashboard.
+- Monitor agricultural environmental conditions.
+- Analyse temperature, humidity, and soil moisture.
+- Develop a Machine Learning model to predict irrigation requirements.
+- Integrate simulated IoT sensor readings with Python.
+- Display sensor readings and predictions through an interactive dashboard.
+- Explore how Data Science and IoT can support smart agriculture.
+
+## ✨ Key Features
+
+- **Sensor Data Generation:** Generate a simulated agricultural sensor dataset.
+- **Data Quality Checking:** Identify and examine data quality issues.
+- **Data Preparation:** Prepare data for Machine Learning.
+- **Exploratory Data Analysis:** Analyse sensor variables and relationships.
+- **Machine Learning:** Train a Random Forest classification model.
+- **Irrigation Prediction:** Predict whether irrigation is required.
+- **IoT Integration:** Receive live simulated sensor readings through Wokwi and an Arduino Uno.
+- **Live Dashboard:** Monitor sensor values and predictions in Streamlit.
+- **Data Visualisation:** Display interactive charts and analytics.
+- **CSV Export:** Download live sensor history.
 
 ## 🛠️ Technologies Used
 
@@ -36,107 +48,124 @@ A Machine Learning model predicts whether the crops need irrigation based on the
 | Python | Main programming language |
 | Pandas | Data manipulation |
 | NumPy | Numerical operations |
-| Matplotlib | Data visualization |
-| Seaborn | Statistical visualization |
 | Scikit-learn | Machine Learning |
 | Joblib | Model saving and loading |
+| Matplotlib | Data visualisation |
+| Seaborn | Statistical visualisation |
+| Plotly | Interactive charts |
 | Streamlit | Interactive dashboard |
-| Wokwi | IoT simulation |
+| PySerial | Serial communication |
+| Arduino Uno | Simulated IoT microcontroller |
+| Wokwi | Arduino and sensor simulation |
 
-## 📊 Dataset Information
+## 📁 Dataset Description
 
-The project uses a simulated dataset containing 500 sensor records.
+The project uses a simulated dataset containing **500 records**.
+
+### Input Features
 
 | Feature | Description |
 |---|---|
 | Temperature | Environmental temperature |
-| Humidity | Air humidity |
-| Soil Moisture | Soil moisture reading |
-| Irrigation Needed | Target variable (0 or 1) |
+| Humidity | Environmental humidity |
+| Soil Moisture | Soil moisture level |
 
-Target values:
+### Target Variable
 
-- `0` – Irrigation not needed
-- `1` – Irrigation needed
+| Target | Description |
+|---|---|
+| `irrigation_needed` | Indicates whether irrigation is required (0 or 1) |
 
-The target was generated using a soil moisture threshold. Therefore, the model's results should not be interpreted as proof of real-world prediction accuracy.
+- `0` – Irrigation not required.
+- `1` – Irrigation required.
+
+**Dataset limitation:** The target labels are generated using a simplified soil-moisture rule. Therefore, the model's performance does not demonstrate real-world agricultural prediction accuracy.
 
 ## 🤖 Machine Learning Model
 
-**Algorithm:** Random Forest Classifier
+The project uses a **Random Forest Classifier**.
 
-Model configuration:
-- Number of estimators: 100
-- Random state: 42
+| Parameter | Value |
+|---|---|
+| Algorithm | Random Forest Classifier |
+| Number of Estimators | 100 |
+| Random State | 42 |
+| Model File | `models/irrigation_model.pkl` |
+| Initial Test Accuracy | 100% |
 
-The initial test evaluation achieved 100% accuracy on the simulated dataset. This result is expected because the target labels were generated using a simple soil-moisture rule.
+The initial test accuracy is based on the synthetic dataset and its rule-generated labels. Further testing with real agricultural sensor data is required before practical deployment.
 
-Real-world sensor data and field testing are required to evaluate practical performance.
+## 📡 IoT Sensor Integration
 
-## 📈 Project Features
+The project uses Wokwi to simulate an Arduino-based agricultural monitoring system.
 
-- Simulated IoT sensor data generation.
-- Data quality checking.
-- Data analysis and correlation visualization.
-- Machine Learning model training.
-- Irrigation prediction.
-- Interactive Streamlit dashboard.
-- Sensor value analysis and visualizations.
+### Simulated Hardware Components
 
-## 🖥️ Dashboard
+- Arduino Uno
+- DHT22 Temperature and Humidity Sensor
+- Potentiometer to simulate soil moisture
 
-The project includes an interactive dashboard built with Streamlit.
+### Sensor Connections
 
-It provides:
-- Sensor readings.
-- Irrigation predictions.
-- Data visualizations.
-- Dataset exploration.
-- Project information.
+| Component | Arduino Pin |
+|---|---|
+| DHT22 Data | D2 |
+| Soil Moisture Simulation | A0 |
 
-## 📸 Dashboard Gallery
+The Arduino sends sensor readings through serial communication in CSV format:
 
-### 🌿 Main Dashboard
+```text
+temperature,humidity,soil_moisture
+24.00,40.00,51
+25.00,42.00,65
+```
 
-![Main Dashboard](screenshots/dashboard_preview.png)
+The Python application receives these readings through the Wokwi RFC2217 serial bridge on port `4000`, processes the values, and sends them to the trained Machine Learning model for irrigation prediction.
 
-### 📊 Data Analytics
+**Note:** The current implementation uses Wokwi simulation. Physical hardware testing has not been established.
 
-![Analytics Dashboard](screenshots/analytics.png)
+## 🖥️ Streamlit Dashboard
 
-### 🤖 Irrigation Prediction
+The dashboard provides the following sections:
 
-![Prediction Dashboard](screenshots/prediction.png)
+1. **Dashboard** – Sensor monitoring, irrigation predictions, KPI cards, and live charts.
+2. **Analytics** – Statistical analysis, correlation heatmap, and visualisations.
+3. **Dataset** – Dataset exploration and downloadable data.
+4. **About Project** – Project objectives, technologies, and system information.
 
 ## 🏗️ System Architecture
 
-The following diagram illustrates the complete workflow of the Smart Agriculture system.
+The project contains two connected workflows: model development and live IoT prediction.
 
 ```mermaid
 flowchart TD
-    A["IoT Sensor Simulation<br/>Wokwi - DHT22 - Potentiometer"]
-    B["Python Data Generation"]
-    C["Simulated Sensor Dataset<br/>500 Records"]
-    D["Data Quality & Cleaning"]
-    E["Data Analysis & Visualization"]
-    F["Data Preparation"]
-    G["Random Forest Model Training"]
-    H["Saved Model<br/>irrigation_model.pkl"]
-    I["Irrigation Prediction"]
-    J["Streamlit Interactive Dashboard"]
+    subgraph ML["Machine Learning Development"]
+        A["Simulated Sensor Dataset"]
+        B["Data Quality Checks"]
+        C["Data Preparation and EDA"]
+        D["Random Forest Training"]
+        E["Saved ML Model"]
+        A --> B --> C --> D --> E
+    end
 
-    A --> B
-    B --> C
-    C --> D
-    D --> E
-    D --> F
-    F --> G
-    G --> H
-    H --> I
-    I --> J
+    subgraph IOT["Live IoT Monitoring"]
+        F["Wokwi Arduino Uno"]
+        G["DHT22 and Potentiometer"]
+        H["Serial Data - RFC2217"]
+        I["Python Sensor Reader"]
+        J["Live Sensor Values"]
+        K["Irrigation Prediction"]
+        L["Streamlit Dashboard"]
+        M["Live Charts and CSV Export"]
+
+        F --> G --> H --> I --> J
+        J --> K
+        E --> K
+        K --> L --> M
+    end
 ```
 
-## 📁 Project Structure
+## 📂 Project Structure
 
 ```text
 Smart-Agriculture-Data-Science/
@@ -163,13 +192,14 @@ Smart-Agriculture-Data-Science/
 │   └── prediction.png
 │
 ├── src/
-│   ├── data_generator.py
-│   ├── simulate_sensor_data.py
-│   ├── data_quality.py
 │   ├── correlation_analysis.py
+│   ├── data_generator.py
+│   ├── data_quality.py
+│   ├── predict.py
 │   ├── prepare_data.py
-│   ├── train_model.py
-│   └── predict.py
+│   ├── read_arduino.py
+│   ├── simulate_sensor_data.py
+│   └── train_model.py
 │
 ├── .gitignore
 ├── requirements.txt
@@ -178,57 +208,82 @@ Smart-Agriculture-Data-Science/
 
 ## ⚙️ Installation and Setup
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/asinsanadahami622-svg/Smart-Agriculture-Data-Science.git
 ```
 
-### 2. Navigate to the project folder
+### 2. Navigate to the Project Folder
 
 ```bash
 cd Smart-Agriculture-Data-Science
 ```
 
-### 3. Create a virtual environment
+### 3. Create a Virtual Environment
 
 ```bash
 python -m venv venv
 ```
 
-### 4. Activate the virtual environment
+### 4. Activate the Virtual Environment
 
-Windows PowerShell:
+For Windows PowerShell:
 
 ```powershell
 .\venv\Scripts\Activate.ps1
 ```
 
-### 5. Install dependencies
+### 5. Install Required Libraries
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 6. Run the dashboard
+## 🚀 Running the Dashboard
+
+Start the Streamlit application:
 
 ```bash
 streamlit run Dashboard/app.py
 ```
 
-## 🔬 Future Improvements
+The dashboard will open in your browser, usually at:
 
-- Collect real-time sensor data from physical IoT devices.
-- Integrate Arduino-based sensor systems.
-- Improve prediction performance using real agricultural datasets.
-- Add weather data integration.
+```text
+http://localhost:8501
+```
+
+## 🔌 Running Live IoT Sensor Monitoring
+
+To receive live sensor readings:
+
+1. Open the Arduino project in VS Code with the Wokwi extension.
+2. Make sure the Arduino Uno, DHT22, and potentiometer simulation is configured.
+3. Ensure the Wokwi RFC2217 serial bridge uses port `4000`.
+4. Start the Wokwi simulator.
+5. Keep the simulator running.
+6. Start the Streamlit dashboard.
+
+The dashboard will attempt to receive sensor readings and display live values and irrigation predictions.
+
+**Important:** The Wokwi simulator must remain active while using live sensor monitoring.
+
+## 🔮 Future Improvements
+
+- Integrate real agricultural sensor hardware.
+- Collect real-world agricultural datasets.
+- Improve model generalisation and prediction performance.
+- Integrate weather information.
 - Develop automated irrigation control.
-- Test the system in real farming environments.
+- Perform field testing in real agricultural environments.
 
 ## 👩‍💻 Author
 
-Developed as a Smart Agriculture, IoT and Data Science project.
+Developed as an academic and portfolio project exploring the combination of:
+
+**Data Science | Machine Learning | IoT | Smart Agriculture**
 
 ---
 
-⭐ If you find this project interesting, consider giving it a star!
+⭐ If you find this project interesting, feel free to explore the repository and its implementation.
