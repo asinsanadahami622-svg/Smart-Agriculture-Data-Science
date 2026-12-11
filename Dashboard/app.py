@@ -274,7 +274,7 @@ def live_sensor_monitor():
     )
 
     # -------------------------------------------------
-    # LIVE SENSOR HISTORY GRAPHS
+    # LIVE SENSOR HISTORY GRAPHS + CSV DOWNLOAD
     # -------------------------------------------------
 
     history_df = pd.DataFrame(st.session_state.sensor_history)
@@ -282,6 +282,18 @@ def live_sensor_monitor():
     if not history_df.empty:
         st.markdown("---")
         st.markdown("## 📈 Live Sensor History")
+
+        # Download live sensor history as CSV
+        csv_data = history_df.to_csv(index=False).encode("utf-8")
+
+        st.download_button(
+            label="📥 Download Live Sensor History (CSV)",
+            data=csv_data,
+            file_name="live_sensor_history.csv",
+            mime="text/csv",
+            key="download_sensor_history"
+        )
+
         st.caption(
             "These charts update as new readings arrive. "
             "The latest 100 readings are kept during this session."
